@@ -16,5 +16,9 @@ framework:
 when@test:
     framework:
         test: true
-        session:
-            storage_factory_id: session.storage.factory.mock_file
+    # Since Symfony 8.2 the test container clears the cache.rate_limiter pool
+    # after each test. Paratest workers would otherwise share one directory and
+    # wipe each other's rate limiter mid-test, so each worker gets its own, like
+    # its database.
+    cache:
+        directory: '%kernel.share_dir%/pools/app_%env(default::TEST_TOKEN)%'
