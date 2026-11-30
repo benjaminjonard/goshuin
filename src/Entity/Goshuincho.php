@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Entity;
 
 use App\Entity\Interface\Identified;
+use App\Entity\Interface\Photographed;
 use App\Attribute\Upload;
 use App\Repository\GoshuinchoRepository;
 use Doctrine\Common\Collections\ArrayCollection;
@@ -18,7 +19,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 #[ORM\Entity(repositoryClass: GoshuinchoRepository::class)]
 #[ORM\Table(name: 'gos_goshuincho')]
-class Goshuincho implements Identified
+class Goshuincho implements Identified, Photographed
 {
     #[ORM\Id]
     #[ORM\Column(type: Types::STRING, length: 36, unique: true, options: ['fixed' => true])]
@@ -117,6 +118,13 @@ class Goshuincho implements Identified
     #[ORM\OrderBy(['position' => 'ASC'])]
     private DoctrineCollection $goshuins;
 
+    /**
+     * @var DoctrineCollection<int, GoshuinchoPhoto>
+     */
+    #[ORM\OneToMany(targetEntity: GoshuinchoPhoto::class, mappedBy: 'subject', cascade: ['remove'], fetch: 'EXTRA_LAZY')]
+    #[ORM\OrderBy(['position' => 'ASC'])]
+    private DoctrineCollection $photos;
+
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     #[Gedmo\Timestampable(on: 'create')]
     private \DateTimeImmutable $createdAt;
@@ -129,8 +137,16 @@ class Goshuincho implements Identified
     {
         $this->id = Uuid::v7()->toRfc4122();
         $this->goshuins = new ArrayCollection();
+        $this->photos = new ArrayCollection();
     }
 
+    #[\Override]
+    public static function photoClass(): string
+    {
+        return GoshuinchoPhoto::class;
+    }
+
+    #[\Override]
     public function getId(): string
     {
         return $this->id;
@@ -382,6 +398,15 @@ class Goshuincho implements Identified
     public function getGoshuins(): DoctrineCollection
     {
         return $this->goshuins;
+    }
+
+    /**
+     * @return DoctrineCollection<int, GoshuinchoPhoto>
+     */
+    #[\Override]
+    public function getPhotos(): DoctrineCollection
+    {
+        return $this->photos;
     }
 
     public function getCreatedAt(): \DateTimeImmutable

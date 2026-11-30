@@ -18,7 +18,7 @@
 {% endblock %}
 
 {% block body %}
-    <main class="page cols" data-controller="linked">
+    <main class="page cols" data-controller="linked lightbox">
         <div class="stack">
             {% embed 'App/_partials/_section.html.twig' with {title: 'label.goshuincho'|trans} %}
                 {% block content %}
@@ -101,6 +101,8 @@
                     {% endif %}
                 {% endblock %}
             {% endembed %}
+
+            {{ include('App/_partials/_gallery.html.twig', {photos: goshuincho.photos, title: 'label.photographs'|trans}) }}
         </div>
 
         <div class="stack">
@@ -186,5 +188,9 @@
                 {% endembed %}
             {% endif %}
         </div>
+
+        {% if goshuincho.photos is not empty %}
+            {{ include('App/_partials/_lightbox.html.twig') }}
+        {% endif %}
     </main>
 {% endblock %}

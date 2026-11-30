@@ -8,6 +8,7 @@ use App\Entity\Goshuin;
 use App\Entity\Goshuincho;
 use App\Form\Type\GoshuinchoType;
 use App\Repository\GoshuinchoRepository;
+use App\Service\PhotoSet;
 use App\Service\Positioner;
 use App\Service\Trip;
 use Symfony\Bridge\Doctrine\Attribute\MapEntity;
@@ -22,6 +23,7 @@ class GoshuinchoController extends AbstractController
         private readonly GoshuinchoRepository $goshuinchos,
         private readonly Positioner $positioner,
         private readonly Trip $trip,
+        private readonly PhotoSet $set,
     ) {
     }
 
@@ -53,6 +55,7 @@ class GoshuinchoController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             $this->entityManager->persist($goshuincho);
             $this->entityManager->flush();
+            $this->set->applyFrom($request, $goshuincho, 'goshuincho');
 
             return $this->redirectToRoute('app_goshuincho_show', ['id' => $goshuincho->getId()]);
         }
@@ -95,6 +98,8 @@ class GoshuinchoController extends AbstractController
             if ($order !== []) {
                 $this->positioner->order($goshuincho, $order);
             }
+
+            $this->set->applyFrom($request, $goshuincho, 'goshuincho');
 
             return $this->redirectToRoute('app_goshuincho_show', ['id' => $goshuincho->getId()]);
         }

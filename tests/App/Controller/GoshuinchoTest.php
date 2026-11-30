@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\App\Controller;
 
 use App\Entity\Goshuincho;
+use App\Entity\GoshuinchoPhoto;
 use App\Entity\User;
 use App\Repository\GoshuinRepository;
 use App\Repository\GoshuinchoRepository;
@@ -582,6 +583,199 @@ class GoshuinchoTest extends AppTestCase
 
         $this->assertCount(1, $crawler->filter('main ul li a'), 'The search does not narrow the index.');
         $this->assertStringContainsString('Kansai', $crawler->filter('main ul li a')->text());
+    }
+
+    public function test_photographs_added_on_creation_are_shown_in_the_order_added(): void
+    {
+        $user = UserFactory::createOne();
+        $userId = $user->getId();
+        $this->client->loginUser($user);
+
+        $this->send('/goshuincho/add', ['title' => 'Photographed'], [
+            'photo_add' => ['goshuincho' => [$this->createImage(), $this->createImage()]],
+            'photo_add_label' => ['goshuincho' => ['The first page', 'The spine']],
+        ]);
+
+        $stored = $this->repository()->findOneBy(['title' => 'Photographed']);
+        $photos = $stored->getPhotos();
+
+        $this->assertSame([1, 2], $photos->map(static fn (GoshuinchoPhoto $photo): ?int => $photo->getPosition())->toArray(), 'The photographs are not numbered from one.');
+        $this->assertSame([$userId, $userId], $photos->map(static fn (GoshuinchoPhoto $photo): ?string => $photo->getOwner()?->getId())->toArray(), 'A photograph does not belong to the collector.');
+
+        $page = $this->client->request(Request::METHOD_GET, '/goshuincho/'.$stored->getId());
+        $this->assertSame(
+            ['The first page', 'The spine'],
+            $page->filter('main .gallery-image')->each(static fn (Crawler $image): string => (string) $image->attr('alt')),
+            'The page does not show the photographs in the order added.',
+        );
+
+        $this->discard($stored->getId());
+    }
+
+    public function test_the_photographs_are_labelled_reordered_and_removed_without_a_gap(): void
+    {
+        $user = UserFactory::createOne();
+        $id = GoshuinchoFactory::createOne(['owner' => $user, 'title' => 'Reworked'])->getId();
+        $this->client->loginUser($user);
+
+        $this->send('/goshuincho/'.$id.'/edit', [], [
+            'photo_add' => ['goshuincho' => [$this->createImage(), $this->createImage(), $this->createImage()]],
+            'photo_add_label' => ['goshuincho' => ['First', 'Second', 'Third']],
+        ]);
+
+        [$first, $second, $third] = $this->repository()->find($id)->getPhotos()
+            ->map(static fn (GoshuinchoPhoto $photo): string => $photo->getId())->toArray();
+
+        $this->send('/goshuincho/'.$id.'/edit', [], [
+            'photo_order' => ['goshuincho' => [$third, $second, $first]],
+            'photo_label' => ['goshuincho' => [$first => '  ', $third => 'Now first']],
+            'photo_remove' => ['goshuincho' => [$second]],
+        ]);
+
+        $photos = $this->repository()->find($id)->getPhotos();
+
+        $this->assertSame([$third, $first], $photos->map(static fn (GoshuinchoPhoto $photo): string => $photo->getId())->toArray(), 'The submitted order was not kept, or the removed photograph survived.');
+        $this->assertSame([1, 2], $photos->map(static fn (GoshuinchoPhoto $photo): ?int => $photo->getPosition())->toArray(), 'Removing a photograph left a gap in the numbering.');
+        $this->assertSame(['Now first', null], $photos->map(static fn (GoshuinchoPhoto $photo): ?string => $photo->getLabel())->toArray(), 'A blank label was stored as a string.');
+
+        $this->discard($id);
+    }
+
+    public function test_a_photograph_that_is_not_an_image_is_refused_without_taking_the_others_down(): void
+    {
+        $user = UserFactory::createOne();
+        $id = GoshuinchoFactory::createOne(['owner' => $user, 'title' => 'Half refused'])->getId();
+        $this->client->loginUser($user);
+
+        $this->send('/goshuincho/'.$id.'/edit', [], [
+            'photo_add' => ['goshuincho' => [$this->createTextFile(), $this->createImage()]],
+        ]);
+
+        $photos = $this->repository()->find($id)->getPhotos();
+        $this->assertCount(1, $photos, 'The refused file was stored, or it took the valid one down with it.');
+        $this->assertFileExists($this->uploadsDir().'/'.$photos->first()->getImage(), 'The accepted image has no file behind it.');
+
+        $this->discard($id);
+    }
+
+    public function test_the_photographs_close_the_left_column_and_carry_no_control(): void
+    {
+        $user = UserFactory::createOne();
+        $id = GoshuinchoFactory::createOne(['owner' => $user, 'title' => 'Shown'])->getId();
+        $this->client->loginUser($user);
+
+        $this->send('/goshuincho/'.$id.'/edit', [], [
+            'photo_add' => ['goshuincho' => [$this->createImage(), $this->createImage()]],
+        ]);
+
+        $page = $this->client->request(Request::METHOD_GET, '/goshuincho/'.$id);
+
+        $this->assertCount(2, $page->filter('main > .stack')->first()->children()->last()->filter('.gallery-image'), 'The photographs do not close the left column.');
+        $this->assertCount(0, $page->filter('main form, main input, main select, main textarea'), 'The goshuincho page carries a control.');
+        $this->assertCount(1, $page->filter('main button'), 'The goshuincho page carries a button other than the lightbox one.');
+        $this->assertCount(1, $page->filter('main dialog.lightbox button'), 'The lone button is not the lightbox one.');
+        $this->assertCount(2, $page->filter('main .gallery a[data-action="lightbox#open"]'), 'The photographs do not open in the lightbox.');
+
+        $this->discard($id);
+    }
+
+    public function test_a_goshuincho_without_photographs_shows_no_gallery(): void
+    {
+        $user = UserFactory::createOne();
+        $goshuincho = GoshuinchoFactory::createOne(['owner' => $user]);
+        $this->client->loginUser($user);
+
+        $page = $this->client->request(Request::METHOD_GET, '/goshuincho/'.$goshuincho->getId());
+
+        $this->assertResponseIsSuccessful();
+        $this->assertCount(0, $page->filter('main .gallery-image'));
+        $this->assertCount(0, $page->filter('main dialog.lightbox'), 'A lightbox was mounted with nothing to show.');
+        $this->assertCount(0, $page->filter('main .gallery a[data-action="lightbox#open"]'), 'An empty gallery section was shown.');
+    }
+
+    public function test_both_forms_offer_the_gallery_and_the_edit_form_carries_the_photographs_already_there(): void
+    {
+        $user = UserFactory::createOne();
+        $id = GoshuinchoFactory::createOne(['owner' => $user, 'title' => 'Offered'])->getId();
+        $this->client->loginUser($user);
+
+        $creation = $this->client->request(Request::METHOD_GET, '/goshuincho/add');
+        $this->assertCount(1, $creation->filter('form input[type="file"][name="photo_add[goshuincho][]"]'), 'The creation form offers no gallery.');
+
+        $this->send('/goshuincho/'.$id.'/edit', [], [
+            'photo_add' => ['goshuincho' => [$this->createImage()]],
+        ]);
+
+        $photo = $this->repository()->find($id)->getPhotos()->first()->getId();
+        $edition = $this->client->request(Request::METHOD_GET, '/goshuincho/'.$id.'/edit');
+
+        $this->assertCount(1, $edition->filter('form input[type="file"][name="photo_add[goshuincho][]"]'), 'The edit form offers no gallery.');
+        $this->assertCount(1, $edition->filter('form input[name="photo_order[goshuincho][]"][value="'.$photo.'"]'), 'The edit form does not carry the photograph already there.');
+        $this->assertCount(1, $edition->filter('form input[name="photo_label[goshuincho]['.$photo.']"]'), 'The edit form offers no label for the photograph already there.');
+        $this->assertCount(1, $edition->filter('form input[name="photo_remove[goshuincho][]"][value="'.$photo.'"]'), 'The edit form offers no way to remove the photograph already there.');
+
+        $this->discard($id);
+    }
+
+    public function test_deleting_a_goshuincho_removes_its_photographs_and_their_files(): void
+    {
+        $user = UserFactory::createOne();
+        $id = GoshuinchoFactory::createOne(['owner' => $user, 'title' => 'Thrown away'])->getId();
+        $this->client->loginUser($user);
+
+        $this->send('/goshuincho/'.$id.'/edit', [], [
+            'photo_add' => ['goshuincho' => [$this->createImage(), $this->createImage()]],
+        ]);
+
+        $paths = [];
+
+        foreach ($this->repository()->find($id)->getPhotos() as $photo) {
+            array_push($paths, $photo->getImage(), $photo->getImageMini(), $photo->getImageCard(), $photo->getImageFull());
+        }
+
+        $paths = array_values(array_filter($paths));
+        $this->assertNotEmpty($paths);
+
+        $this->client->request(Request::METHOD_GET, '/goshuincho/'.$id.'/delete');
+        $this->client->submitForm('delete_submit');
+        $this->assertResponseRedirects();
+
+        $this->assertCount(0, $this->unfiltered()->getRepository(GoshuinchoPhoto::class)->findAll(), 'A photograph outlived its goshuincho.');
+
+        foreach ($paths as $path) {
+            $this->assertFileDoesNotExist($this->uploadsDir().'/'.$path, 'A file outlived its photograph.');
+        }
+    }
+
+    /**
+     * @param array<string, string> $fields
+     * @param array<string, mixed>  $photographs
+     */
+    private function send(string $url, array $fields, array $photographs): void
+    {
+        $form = $this->client->request(Request::METHOD_GET, $url)->selectButton('goshuincho_submit')->form();
+
+        $added = $photographs['photo_add'] ?? [];
+        unset($photographs['photo_add']);
+
+        $values = $form->getPhpValues();
+        $values['goshuincho'] = [...$values['goshuincho'], ...$fields];
+
+        $this->client->request(
+            Request::METHOD_POST,
+            $form->getUri(),
+            [...$values, ...$photographs],
+            [...$form->getPhpFiles(), ...($added === [] ? [] : ['photo_add' => $added])],
+        );
+
+        $this->assertResponseRedirects();
+    }
+
+    private function discard(string $id): void
+    {
+        foreach ($this->repository()->find($id)->getPhotos() as $photo) {
+            $this->removeUploads($photo->getImage(), $photo->getImageMini(), $photo->getImageCard(), $photo->getImageFull());
+        }
     }
 
     private function repository(): GoshuinchoRepository

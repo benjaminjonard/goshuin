@@ -8,6 +8,8 @@ use App\Entity\AttachedPhoto;
 use App\Entity\City;
 use App\Entity\CityPhoto;
 use App\Entity\Goshuin;
+use App\Entity\Goshuincho;
+use App\Entity\GoshuinchoPhoto;
 use App\Entity\Interface\Photographed;
 use App\Entity\Location;
 use App\Entity\LocationPhoto;
@@ -92,6 +94,7 @@ final readonly class PhotoSet
             $subject instanceof Location => new LocationPhoto()->setSubject($subject),
             $subject instanceof City => new CityPhoto()->setSubject($subject),
             $subject instanceof Prefecture => new PrefecturePhoto()->setSubject($subject),
+            $subject instanceof Goshuincho => new GoshuinchoPhoto()->setSubject($subject),
         };
     }
 
