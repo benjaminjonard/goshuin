@@ -10,7 +10,8 @@
 /public/uploads/*
 !/public/uploads/.gitkeep
 /assets/node_modules/
-/assets/.yarn/
+/assets/.yarn/*
+!/assets/.yarn/patches/
 /assets/yarn-error.log
 /.phpunit.cache/
 /docker/volumes/
